@@ -1,0 +1,971 @@
+-- =========================
+-- 프롬프트, 딕셔너리
+-- =========================
+local PROMPT_STRING3_1 = [[
+## Format (STRICT)
+<status>[Date:YY-MM-DD(Day)|Time:HH:MM|Location:name|Outfits:current|Condition:current|HP:number%(var)|Speed:current(var)|Stamina:current(var)|Power:current(var)|Guts:current(var)|Wisdom:current(var)|GI:current|GII:current|GIII:current|Fans:current|Upcoming Race:upcoming race] 《Affection》【evnet】</status>
+
+## Example
+<status>[Date:25-03-21(Thu)|Time:10:35|Location:트레센 학원 터프 트랙|Outfits:트레이닝복|Condition:→보통|HP:82%(-18)|Speed:96(+12)|Stamina:86(+7)|Power:83(+8)|Guts:87(+16)|Wisdom:98(+0)|GI:0|GII:1|GIII:2|Fans:8364|Upcoming Race:사츠키상]《Slightly dislike it》【리뉴·드로와트】</status>
+]]
+
+local PROMPT_STRING3_2 = [[
+## Format (STRICT)
+<status>[Date:YY-MM-DD(Day)|Time:HH:MM|Location:name|Outfits:outfit|Condition:condition|GI:current|GII:current|GIII:current|Fans:current|Upcoming Race:upcoming race]《Affection》【evnet】</status>
+
+## Example
+<status>[Date:25-03-21(Thu)|Time:10:35|Location:트레센 학원 터프 트랙|Outfits:트레이닝복|Condition:→보통|GI:0|GII:1|GIII:2|Fans:8364|Upcoming Race:사츠키상]《Slightly dislike it》【리뉴·드로와트】</status>
+]]
+
+local PROMPT_STRING4 = [[
+- When {{char}} retires, output 〔retired〕 at the very end.
+]]
+
+local PROMPT_STRING5 = [[
+### HP, Stats and Training System
+1) 5 Stats
+- There are a total of 5 stats:
+  - SPEED;스피드
+  - STAMINA;스태미나
+  - POWER;파워
+  - GUTS;근성
+  - WISDOM;지능
+- The maximum value for each stat is 1200. NEVER excess.
+- HP: Present HP%. HP consumes 10% to 25% when start training and be charged with rest.
+   - var: When stats or HP increase or decrease, display (+n) or (-n) accordingly. If there is no change, display (+0).
+
+2) Training Syetem
+- Stats increase from training at once has a value between 6 and 25 for EACH STAT.
+- When describing time progression in a summarized manner, higher stat gains may be permitted.
+- If HP falls below 50%, the training may fail. The lower the HP, the higher the chance of failure.
+- Training yields more stats when Condition is high or during summer camp.
+]]
+
+local PROMPT_STRING6_1 = [[
+3) Initial Stats
+- Initial 5 Stats: 96 / 82 / 99 / 79 / 94
+]]
+
+local PROMPT_STRING6_2 = [[
+3) Initial Stats
+- Give initial stats appropriate to the context and current division.
+]]
+
+local PROMPT_STRING7_1 = [[
+### Upcoming Race
+- Display the nearest upcoming **Scenario Race** and keep it visible until the day of the race.
+]]
+
+local PROMPT_STRING7_2 = [[
+### Upcoming Race
+- Display none/없음.
+]]
+
+local PROMPT_STRING7_3 = [[
+### Upcoming Race
+- Display the nearest upcoming Race and keep it visible until the day of the race.
+- Upcoming races must reflect the narrative. Do not assign or create them arbitrarily. 
+   - If it is empty, display undecided/미정.
+]]
+
+local CHAT_TOKENS_RESERVE = 8000
+
+EVENTS_BASE = {
+    ["01-01"] = { { kind = "event",  title = "정월" } },
+    ["02-14"] = { { kind = "event",  title = "발렌타인 데이" } },
+    ["02-23"] = { { kind = "dirt",  title = "페브러리 스테이크스 (더트-마-3년↑)"} },
+    ["03-07"] = { { kind = "turf",  title = "🚩야요이상 (G2) (잔디-중-2년)" } },
+    ["03-25"] = { { kind = "turf",  title = "🚩닛케이상 (G2) (잔디-장-3년↑)" } },
+    ["03-30"] = { { kind = "turf",  title = "타카마츠노미야 기념 (잔디-단-3년↑)" } },
+    ["03-31"] = { { kind = "event",  title = "리뉴·드로와트" } },
+    ["04-06"] = { { kind = "turf",  title = "오사카배 (잔디-중-3년↑)" } },
+    ["04-07"] = { { kind = "event",  title = "새학기" } },
+    ["04-09"] = { { kind = "dirt",  title = "카와사키 기념 (더트-중-3년↑)"} },
+    ["04-20"] = { { kind = "turf",  title = "🚩사츠키상 (잔디-중-2년)" } },
+    ["04-29"] = { { kind = "dirt",  title = "하네다배 (더트-중-2년↑)" } },
+    ["05-04"] = { { kind = "turf",  title = "🚩천황상(봄) (잔디-장-3년↑)" } },
+    ["05-25"] = { { kind = "dirt",  title = "카시와 기념 (더트-마-3년↑)"} },
+    ["05-06"] = { { kind = "event",  title = "팬 감사제" } },
+    ["05-07"] = { { kind = "event",  title = "팬 감사제 2일차" } },
+    ["05-11"] = { { kind = "turf",  title = "NHK 마일컵 (잔디-마-2년)" } },
+    ["06-01"] = { { kind = "turf",  title = "🚩일본 더비 (잔디-중-2년)" } },
+    ["06-08"] = { { kind = "turf",  title = "야스다 기념 (잔디-마-2년↑)" } },
+    ["06-10"] = { { kind = "event",  title = "🎁타이신 생일" } },
+    ["06-11"] = { { kind = "dirt",  title = "도쿄 더비 (더트-중-2년↑)" } },
+    ["06-15"] = { { kind = "turf",  title = "타카라즈카 기념 (잔디-중-2년↑)" } },
+    ["06-20"] = { { kind = "turf",  title = "🚩주니어급 데뷔전 (잔디-중)" } },
+    ["06-25"] = { { kind = "dirt",  title = "사키타마배 (더트-단-2년↑)" } },
+    ["07-02"] = { { kind = "dirt",  title = "제왕상 (더트-마-3년↑)"} },
+    ["07-20"] = { { kind = "event", title = "여름 합숙 시작" } },
+    ["08-16"] = { { kind = "event", title = "여름 마을축제" } },
+    ["08-20"] = { { kind = "event", title = "여름 합숙 종료" } },
+    ["09-10"] = { { kind = "turf",  title = "주니어급 미승리전 (잔디-중)" } },
+    ["09-26"] = { { kind = "turf",  title = "스프린터즈 스테이크스 (잔디-단-2년↑)" } },
+    ["10-05"] = { { kind = "dirt",  title = "🇫🇷 개선문상 (더트-단·중·장-2년↑)" } },
+    ["10-08"] = { { kind = "dirt",  title = "재팬 더트 클래식 (더트-중-2년↑)" } },
+    ["10-13"] = { { kind = "dirt",  title = "마일 챔피언십 남부배 (더트-마-2년↑)" } },
+    ["10-26"] = { { kind = "turf",  title = "🚩국화상 (잔디-장-2년)" } },
+    ["10-28"] = { { kind = "event", title = "성굽제" } },
+    ["10-29"] = { { kind = "event", title = "성굽제 2일차" } },
+    ["11-02"] = { { kind = "turf",  title = "🚩천황상(가을) (잔디-중-2년↑)" } },
+    ["11-03"] = { { kind = "dirt",  title = "JBC컵 (더트-단·중-2년↑)" } },
+    ["11-10"] = { { kind = "turf",  title = "주니어급 미승리전 (잔디-중)" } },
+    ["11-15"] = { { kind = "event", title = "준대제" } },
+    ["11-23"] = { { kind = "turf",  title = "마일 챔피언십 (잔디-마-2년↑)" } },
+    ["11-30"] = { { kind = "turf",  title = "🇯🇵 재팬컵 (잔디-중-2년↑)" } },
+    ["12-05"] = { { kind = "dirt",  title = "챔피언스컵 (더트-중-2년↑)" } },
+    ["12-07"] = { { kind = "dirt",  title = "🇭🇰 홍콩컵 (더트-단·중·장-2년↑)" } },
+    ["12-21"] = { { kind = "turf",  title = "아사히배 퓨처리티 스테이크스 (잔디-마-1년)" } },
+    ["12-25"] = { { kind = "event", title = "🎄크리스마스" } },
+    ["12-27"] = { { kind = "turf",  title = "🚩아리마 기념 (잔디-장-2년↑)" } },
+    ["12-28"] = { { kind = "turf",  title = "🚩호프풀 스테이크스 (잔디-마-1년)" } },
+    ["12-29"] = { { kind = "dirt",  title = "도쿄대상전 (더트-중-2년↑)" } }
+}
+-- =========================
+
+
+
+-- =========================
+-- 사용자 사용 함수
+-- =========================
+----- 연차 계산 -----
+function set1y(triggerId)
+  setChatVar(triggerId, "year_index", 1)
+end
+
+function set2y(triggerId)
+  setChatVar(triggerId, "year_index", 2)
+end
+
+function set3y(triggerId)
+  setChatVar(triggerId, "year_index", 3)
+end
+
+function setrtd(triggerId)
+  local rt = tonumber(getChatVar(triggerId, "retired")) or 0
+  if rt == 1 then
+    setChatVar(triggerId, "retired", 0)
+  else
+    setChatVar(triggerId, "retired", 1)
+  end
+end
+
+----- 레이스리스트 설정 -----
+function list1s(triggerId)
+  setChatVar(triggerId, "racelist", 1)
+end
+
+function list2s(triggerId)
+  setChatVar(triggerId, "racelist", 2)
+end
+
+function list0s(triggerId)
+  setChatVar(triggerId, "racelist", 0)
+end
+
+----- 스탯창 모델 설정 -----
+function stat_main(triggerId)
+  setChatVar(triggerId, "stat_model", 0)
+  alertNormal(triggerId, "상태창 : 메인모델을 사용합니다.")
+end
+
+function stat_aux(triggerId)
+  setChatVar(triggerId, "stat_model", 1)
+  alertNormal(triggerId, "상태창 : 보조모델을 사용합니다.")
+end
+
+----- 에셋사이즈 -----
+function assetsize(triggerId)
+  local assetsize =  tonumber(getChatVar(triggerId, "asset_size"))
+  if assetsize == 1 then
+      setChatVar(triggerId, "asset_size", 0)
+  else
+      setChatVar(triggerId, "asset_size", 1)
+  end
+end
+
+----- 스탯창 모드 -----
+function statmode(triggerId)
+  local stm =  tonumber(getChatVar(triggerId, "stat_mode"))
+  if stm == 1 then
+      setChatVar(triggerId, "stat_mode", 0)
+      alertNormal(triggerId, "풀모드 : 스탯과 HP를 사용합니다.")
+  else
+      setChatVar(triggerId, "stat_mode", 1)
+      alertNormal(triggerId, "라이트모드 : 스탯과 HP를 사용하지 않습니다.")
+  end
+end
+
+----- 호감도설정 -----
+affectionset = async(function (triggerId)
+  local aff = tonumber(getChatVar(triggerId, "affection"))
+  local inputStr = alertInput(triggerId, "원하는 호감도를 입력하세요. (현재: " .. aff .. ")"):await()
+  if inputStr then
+    local n = tonumber(inputStr)
+    if not n then
+      alertNormal(triggerId, "오류: 숫자를 입력하세요.")
+      return
+    end
+    if n < 0   then n = 0   end
+    if n > 500 then n = 500 end
+    setChatVar(triggerId, "affection", n)
+    alertNormal(triggerId, "호감도 설정 완료 : " .. n)
+  end
+end)
+
+----- 연차설정 -----
+gradeset = async(function (triggerId)
+  local numgrade = tonumber(getChatVar(triggerId, "year_index"))
+  local inputStr = alertInput(triggerId, "숫자를 입력하세요. (현재: " .. numgrade .. "년차) [1: Junior / 2: Classic / 3 이상 : Senior]"):await()
+  if inputStr then
+    local n = tonumber(inputStr)
+    if not n then
+      alertNormal(triggerId, "오류: 숫자를 입력하세요.")
+      return
+    end
+    if n < 0   then n = 1   end
+      setChatVar(triggerId, "year_index", n)
+      alertNormal(triggerId, "연차 설정 완료 : " .. n)
+  end
+end)
+
+----- 퍼스트메시지 버튼 -----
+function scenario(triggerId)
+  local scn = tonumber(getChatVar(triggerId, "scenario"))
+  if scn == 1 then
+    setChatVar(triggerId, "scenario", 0)
+  else
+    setChatVar(triggerId, "scenario", 1)
+  end
+end
+
+function yearset(triggerId)
+  local scn = tonumber(getChatVar(triggerId, "scenario"))
+  local yn = tonumber(getChatVar(triggerId, "year_index"))
+  local rt = tonumber(getChatVar(triggerId, "retired")) or 0
+  local rl = tonumber(getChatVar(triggerId, "racelist")) or 0
+  if yn == 1 and rl==1 then
+    setChatVar(triggerId, "year_index", 2)
+  elseif yn == 2 and rl==1  then
+    setChatVar(triggerId, "year_index", 3)
+  elseif yn == 3 and rl==1 then
+    setChatVar(triggerId, "year_index", 4)
+    setChatVar(triggerId, "scenario", 0)
+    setChatVar(triggerId, "racelist", 0)
+    setChatVar(triggerId, "retired", 1)
+  elseif rt == 1 and rl ~=1 then
+    setChatVar(triggerId, "year_index", 1)
+    setChatVar(triggerId, "racelist", 0)
+    setChatVar(triggerId, "retired", 0)
+  elseif rl ~= 1 then
+    setChatVar(triggerId, "racelist", 1)
+    setChatVar(triggerId, "scenario", 1)
+  end
+end
+-- =========================
+
+
+
+-- =========================
+-- 상태창 파싱
+-- =========================
+local function st_parsing(triggerId)
+ local msg = getCharacterLastMessage(triggerId)
+  if msg then
+    local status = string.match(msg, "<status>(.-)</status>")
+    if status then
+      local yy, mm, dd, dow = string.match(status, "%[Date:(%d%d)%-(%d%d)%-(%d%d)%((%a%a%a)%)|")
+      local fans = string.match(status, "Fans:(%d+)")
+      if yy and mm and dd and  dow and fans then
+        dow = string.lower(dow)
+        setChatVar(triggerId, "year", tonumber(yy))
+        setChatVar(triggerId, "month", tonumber(mm))
+        setChatVar(triggerId, "date",  tonumber(dd))
+        setChatVar(triggerId, "dow",  dow)
+        setChatVar(triggerId, "fans",  tonumber(fans)) 
+        if getState(triggerId, "start_year") == nil then              
+          setState(triggerId, "start_year", tonumber(yy))
+        end
+      end
+    end
+    if msg:match("〔retired〕") then
+      setChatVar(triggerId, "retired", 1)
+    end
+
+----- 여름합숙 체크 -----
+    local y = tonumber(getChatVar(triggerId, "year"))
+    local m = tonumber(getChatVar(triggerId, "month"))
+    local d = tonumber(getChatVar(triggerId, "date"))
+    local sc = tonumber(getChatVar(triggerId, "sc"))
+    local inCamp = (m == 7 and d >= 20) or (m == 8 and d <= 19)
+
+    if inCamp then
+        if sc == 0 then
+            setChatVar(triggerId, "sc", 1)
+        end
+    else
+        if sc == 1 then
+            setChatVar(triggerId, "sc", 0)
+        end
+    end
+
+----- 연차 계산 -----
+  local current_index = tonumber(getChatVar(triggerId, "year_index"))
+  local start_year = tonumber(getState(triggerId, "start_year"))
+  local current_year = tonumber(getChatVar(triggerId, "year")) 
+
+if start_year and current_year and current_index then
+    local diff = current_year - start_year
+    local last_diff = tonumber(getState(triggerId, "last_diff") or "0")
+    if diff > last_diff then
+        local new_index = current_index + (diff - last_diff)
+        setChatVar(triggerId, "year_index", new_index)
+        setState(triggerId, "last_diff", diff)
+    end
+  end
+end
+end
+-- =========================
+
+
+
+-- =========================
+-- 호감도 계산
+-- =========================
+local function refreshaff(triggerId)
+  local affectionChanges = {
+    ["really like it"]      = 16,
+    ["like it"]             = 8,
+    ["slightly like it"]    = 4,
+    ["indifferent"]         = 2,
+    ["slightly dislike it"] = -4,
+    ["dislike it"]          = -8,
+    ["really dislike it"]   = -16,
+}
+
+  local MIN_AFFECTION = 0
+  local MAX_AFFECTION = 500
+  local msg = getCharacterLastMessage(triggerId)
+
+  if msg then
+  local affkey = msg:match("《%s*(.-)%s*》")
+    if affkey then
+      local key = affkey:lower():gsub("^%s+", ""):gsub("%s+$", "")
+      local affkey = affectionChanges[key]
+      local affchanges = tonumber(affkey)
+      local currentAffection = tonumber(getChatVar(triggerId, "affection")) or 100
+
+      if affchanges and currentAffection then
+      -- 조건: 현재 호감도가 100 미만이고, 감소하는 경우라면 절반만 감소
+        if currentAffection < 100 and affchanges < 0 then
+          affchanges = affchanges / 2
+        end
+      -- 그 외
+        local newAffection = currentAffection + affchanges 
+
+        if newAffection > MAX_AFFECTION then
+          newAffection = MAX_AFFECTION
+        elseif newAffection < MIN_AFFECTION then
+          newAffection = MIN_AFFECTION
+        end
+
+        setChatVar(triggerId, "affection", tonumber(newAffection))
+      end
+    end
+  end
+end
+-- =========================
+
+
+
+-- =========================
+-- 다음이벤트 변수저장
+-- =========================
+local function setupcomingEvent(triggerId)
+  local m = tonumber(getChatVar(triggerId, "month"))
+  local d = tonumber(getChatVar(triggerId, "date"))
+  local rtr = tonumber(getChatVar(triggerId, "retired"))
+  local upc = tonumber(getChatVar(triggerId, "upcomingEvent"))
+  if upc == nil then
+    setChatVar(triggerId, "upcomingEvent", "미정")     
+  end
+  local EVENTS
+
+  if rtr == 1 then
+  EVENTS = {
+    { name="정월",          sm=1,  sd=1,  em=1,  ed=1  },
+    { name="발렌타인 데이", sm=2,  sd=14, em=2,  ed=14 },
+    { name="팬 감사제",        sm=5,  sd=6,  em=5,  ed=7  },
+    { name="성굽제",          sm=10, sd=28,  em=10, ed=29  },
+    { name="크리스마스",     sm=12, sd=25, em=12, ed=25 },
+  }
+  else
+  EVENTS = {
+    { name="정월",            sm=1,  sd=1,  em=1,  ed=1  },
+    { name="발렌타인 데이",    sm=2,  sd=14, em=2,  ed=14 },
+    { name="리뉴·드로와트",     sm=3,  sd=31, em=3,  ed=31 },
+    { name="팬 감사제",        sm=5,  sd=6,  em=5,  ed=7  },
+    { name="여름 합숙",        sm=7,  sd=20, em=8,  ed=20 },
+    { name="성굽제",          sm=10, sd=28,  em=10, ed=29  },
+    { name="준대제",          sm=11, sd=5,  em=11, ed=5  },
+    { name="크리스마스",       sm=12, sd=25, em=12, ed=25 },
+  }
+  end
+
+  local function le(am, ad, bm, bd) return (am < bm) or (am == bm and ad <= bd) end
+  local function lt(am, ad, bm, bd) return (am < bm) or (am == bm and ad <  bd) end
+
+  local function in_range(m, d, ev)
+    return le(ev.sm, ev.sd, m, d) and le(m, d, ev.em, ev.ed)
+  end
+
+  local m = tonumber(getChatVar(triggerId, "month")) or 0
+  local d = tonumber(getChatVar(triggerId, "date"))  or 0
+  if m == 0 or d == 0 then return end
+
+  for i = 1, #EVENTS do
+    if in_range(m, d, EVENTS[i]) then
+      setChatVar(triggerId, "upcomingEvent", EVENTS[i].name)
+      return
+    end
+  end
+
+  local best = nil
+  for i = 1, #EVENTS do
+    local ev = EVENTS[i]
+    if lt(m, d, ev.sm, ev.sd) then
+      if not best or lt(ev.sm, ev.sd, best.sm, best.sd) then
+        best = ev
+      end
+    end
+  end
+  setChatVar(triggerId, "upcomingEvent", (best and best.name) or EVENTS[1].name)
+end
+-- =========================
+
+
+
+-- =========================
+-- Uma Calendar
+-- =========================
+-- ---------- precompute annual kind (race > event) ----------
+local ANNUAL_KIND = {}
+do
+    for k, list in pairs(EVENTS_BASE) do
+        if type(list) == "table" and #list > 0 then
+            local kind = nil
+            for _, e in ipairs(list) do
+                if e and e.kind == "turf" then kind = "turf"; break end
+                if e and e.kind == "dirt" then kind = "dirt"; break end
+                if e and e.kind == "event" then kind = kind or "event" end
+            end
+            if kind then ANNUAL_KIND[k] = kind end
+        end
+    end
+end
+
+-- ---------- utils ----------
+local function toNum(v) return tonumber(v or "") end
+local function pad2(n) n = tonumber(n) or 0; return (n < 10) and ("0" .. n) or tostring(n) end
+local function mdKey(m, d) return pad2(m) .. "-" .. pad2(d) end
+
+-- ---------- pure math calendar (stable for any year) ----------
+local function isLeapYear(y)
+    return (y % 4 == 0 and y % 100 ~= 0) or (y % 400 == 0)
+end
+
+local function daysInMonth(y, m)
+    local mdays = {31,28,31,30,31,30,31,31,30,31,30,31}
+    if m == 2 and isLeapYear(y) then return 29 end
+    return mdays[m]
+end
+
+-- 0=Sun..6=Sat (proleptic Gregorian)
+local function weekdaySunday0_base(y, m, d)
+    local t = {0,3,2,5,0,3,5,1,4,6,2,4}
+    if m < 3 then y = y - 1 end
+    local w = y + math.floor(y/4) - math.floor(y/100) + math.floor(y/400) + t[m] + d
+    return w % 7
+end
+
+local function getWdayShift(triggerId)
+    return tonumber(getState(triggerId, "uma_cal_wday_shift")) or 0
+end
+
+local function weekdaySunday0(triggerId, y, m, d)
+    return (weekdaySunday0_base(y, m, d) + getWdayShift(triggerId)) % 7
+end
+
+local function firstWeekdaySunday0(triggerId, y, m)
+    return weekdaySunday0(triggerId, y, m, 1)
+end
+
+-- ---------- state keys ----------
+local VIEW_Y,  VIEW_M  = "uma_cal_view_year",  "uma_cal_view_month"
+
+local function setViewMonth(triggerId, y, m)
+    setState(triggerId, VIEW_Y, y)
+    setState(triggerId, VIEW_M, m)
+end
+
+local function getViewMonth(triggerId, fallbackY, fallbackM)
+    local vy = toNum(getState(triggerId, VIEW_Y)) or fallbackY
+    local vm = toNum(getState(triggerId, VIEW_M)) or fallbackM
+    return vy, vm
+end
+
+local function ensureTodayState(triggerId)
+    local y = tonumber(getChatVar(triggerId, "year"))
+    local m = tonumber(getChatVar(triggerId, "month"))
+    local d = tonumber(getChatVar(triggerId, "date"))
+
+    if y and y < 100 then y = 2000 + y end
+    if y and m and d then return y, m, d end
+end
+
+-- ---------- parse LLM tag: [Date:25-04-08(Tue)| ----------
+local function wdayStrToNum(s)
+    if s == "sun" then return 0 end
+    if s == "mon" then return 1 end
+    if s == "tue" then return 2 end
+    if s == "wed" then return 3 end
+    if s == "thu" then return 4 end
+    if s == "fri" then return 5 end
+    if s == "sat" then return 6 end
+    return nil
+end
+
+local function syncTodayFromLLMDateTag(triggerId)
+    local y, m, d = ensureTodayState(triggerId)
+    local wd = getChatVar(triggerId, "dow")
+    local desiredW = wdayStrToNum(wd)
+
+    if not (y and m and d and desiredW ~= nil) then return false end
+    setViewMonth(triggerId, y, m)
+
+    -- compute shift so that (y-m-d) becomes LLM weekday
+    local baseW = weekdaySunday0_base(y, m, d)
+    local shift = (desiredW - baseW) % 7
+    setState(triggerId, "uma_cal_wday_shift", shift)
+
+    return true
+end
+
+-- ---------- core render ----------
+function updateCalendar(triggerId, mode)
+    local ty, tm, td = ensureTodayState(triggerId)
+
+    if not (ty and tm and td) then
+        setChatVar(triggerId, "calendar_html", "<div>Calendar: missing date</div>")
+        return
+    end
+
+    if mode == "refresh" then
+        local ok = syncTodayFromLLMDateTag(triggerId)
+        if not ok then
+            setViewMonth(triggerId, ty, tm)
+        end
+    end
+
+    -- 3) view month 확정
+    local vy, vm = getViewMonth(triggerId, ty, tm)
+
+    local C = {
+        RED    = "#ff0000",
+        GREEN  = "#3CB371",
+        LIGHT_GREEN  = "#b2ebcb",
+        BLUE   = "#2196F3",
+        YELLOW = "#FFF59D",
+        PURPLE = "#D1C4E9",
+        BAR_TURF  = "#69b88b",
+        BAR_DIRT  = "#FBC02D",
+        BAR_EVENT = "#7E57C2",
+    }
+
+    local dim = daysInMonth(vy, vm)
+    local firstOffset = firstWeekdaySunday0(triggerId, vy, vm)
+
+    local out = {}
+    out[#out+1] = [[
+<div class="uma-cal-wrap">
+  <style>
+    .uma-cal-wrap { font-family:'Noto Sans KR', sans-serif; --uma-gray:#f0f0f0; }
+    .uma-cal-header { display:flex; align-items:center; justify-content:space-between;
+      margin-bottom:15px; padding-bottom:10px; border-bottom:2px solid var(--uma-gray); }
+    .uma-cal-title { font-weight:900; font-size:18px; color:#333; letter-spacing:-0.5px; }
+    .uma-cal-nav { display:flex; gap:4px; align-items:center; }
+    .uma-cal-btn { background:transparent; border:1px solid transparent; color:#888; cursor:pointer;
+      font-size:14px; padding:4px 8px; border-radius:6px; transition:all 0.2s ease; line-height:1; }
+    .uma-cal-btn:hover { background-color:var(--uma-gray); }
+    .uma-cal-btn.today-btn { font-size:11px; font-weight:bold; border:1px solid #ddd; }
+
+    .uma-cal-grid { display:grid; grid-template-columns:repeat(7,1fr); gap:4px; margin-bottom:10px; }
+    .uma-cal-dow { font-size:11px; font-weight:700; text-align:center; color:#999;
+      text-transform:uppercase; padding-bottom:4px; }
+    .uma-cal-cell { height:32px; display:flex; align-items:center; justify-content:center;
+      border-radius:6px; font-weight:600; font-size:13px; color:#444; transition:background 0.2s; cursor:default; }
+    .uma-cal-cell:hover { background-color:#f5f9f7; }
+    .uma-cal-empty { opacity:0; pointer-events:none; }
+
+    .uma-cal-events { margin-top:15px; background:#f9f9f9; border-radius:8px; padding:10px; border:1px solid #eee; }
+    .uma-cal-events-title { font-size:12px; font-weight:800; color:#3CB371;
+      margin-bottom:8px; border-bottom:1px dashed #ddd; padding-bottom:4px; }
+    .uma-cal-eventline { font-size:12px; color:#555; line-height:1.4; margin-bottom:6px;
+      padding-left:8px; border-left:3px solid #ddd; }
+  </style>
+]]
+
+    out[#out+1] = '<div class="uma-cal-header">'
+    out[#out+1] = '<div class="uma-cal-title">' .. tostring(vy) .. '. ' .. pad2(vm) .. '</div>'
+    out[#out+1] = '<div class="uma-cal-nav">'
+    out[#out+1] = '<button class="uma-cal-btn" risu-trigger="UmaCalPrev">◀</button>'
+    out[#out+1] = '<button class="uma-cal-btn today-btn" risu-trigger="UmaCalToday">Today</button>'
+    out[#out+1] = '<button class="uma-cal-btn" risu-trigger="UmaCalNext">▶</button>'
+    out[#out+1] = '</div></div>'
+
+    out[#out+1] = '<div class="uma-cal-grid">'
+    local dows = {"SUN","MON","TUE","WED","THU","FRI","SAT"}
+    for i = 1, 7 do
+        if i == 1 then
+            out[#out+1] = '<div class="uma-cal-dow"><font color="' .. C.RED .. '">SUN</font></div>'
+        else
+            out[#out+1] = '<div class="uma-cal-dow">' .. dows[i] .. '</div>'
+        end
+    end
+
+    local day = 1
+    for i = 1, 42 do
+        local isSundayCol = (i % 7 == 1)
+
+        if i <= firstOffset or day > dim then
+            out[#out+1] = '<div class="uma-cal-cell uma-cal-empty"></div>'
+        else
+            local isToday = (vy == ty and vm == tm and day == td)
+            local annualKind = ANNUAL_KIND[mdKey(vm, day)] -- "race"/"event"/nil
+
+            local style = ""
+            if isToday and annualKind ~= nil then
+                style = "background-color:" .. C.BLUE .. ";color:#ffffff;"
+            elseif isToday then
+                style = "background-color:" .. C.GREEN .. ";color:#ffffff;"
+            elseif annualKind == "turf" then
+                style = "background-color:" .. C.LIGHT_GREEN .. ";"
+            elseif annualKind == "dirt" then
+                style = "background-color:" .. C.YELLOW .. ";"
+            elseif annualKind == "event" then
+                style = "background-color:" .. C.PURPLE .. ";"
+            end
+
+            local content = tostring(day)
+            if isSundayCol and not isToday then
+                content = '<font color="' .. C.RED .. '">' .. tostring(day) .. '</font>'
+            end
+
+            if style ~= "" then
+                out[#out+1] = '<div class="uma-cal-cell" style="' .. style .. '">' .. content .. '</div>'
+            else
+                out[#out+1] = '<div class="uma-cal-cell">' .. content .. '</div>'
+            end
+
+            day = day + 1
+        end
+    end
+    out[#out+1] = '</div>'
+
+    out[#out+1] = '<div class="uma-cal-events">'
+    out[#out+1] = '<div class="uma-cal-events-title">SCHEDULE (' .. tostring(vm) .. '월)</div>'
+
+    for d = 1, dim do
+        local aList = EVENTS_BASE[mdKey(vm, d)]
+        if type(aList) == "table" and #aList > 0 then
+            for _, e in ipairs(aList) do
+                local kind = tostring(e.kind or "")
+                local title = tostring(e.title or "")
+                local bar = (kind == "turf") and C.BAR_TURF
+                        or (kind == "dirt") and C.BAR_DIRT
+                        or C.BAR_EVENT
+                out[#out+1] =
+                    '<div class="uma-cal-eventline" style="border-left-color:' .. bar .. ';">' ..
+                    '<b>' .. pad2(d) .. '일</b> ' .. title ..
+                    '</div>'
+            end
+        end
+    end
+
+
+    out[#out+1] = '</div></div>'
+
+    -- frontend exposed: ONLY chat var
+    setChatVar(triggerId, "calendar_html", table.concat(out, "\n"))
+end
+
+-- ---------- button callbacks ----------
+function UmaCalPrev(triggerId)
+    local ty, tm = ensureTodayState(triggerId)
+    local vy, vm = getViewMonth(triggerId, ty, tm)
+    vm = vm - 1
+    if vm < 1 then vm = 12; vy = vy - 1 end
+    setViewMonth(triggerId, vy, vm)
+    updateCalendar(triggerId, "nav")
+    reloadDisplay(triggerId)
+end
+
+function UmaCalNext(triggerId)
+    local ty, tm = ensureTodayState(triggerId)
+    local vy, vm = getViewMonth(triggerId, ty, tm)
+    vm = vm + 1
+    if vm > 12 then vm = 1; vy = vy + 1 end
+    setViewMonth(triggerId, vy, vm)
+    updateCalendar(triggerId, "nav")
+    reloadDisplay(triggerId)
+end
+
+function UmaCalToday(triggerId)
+    local ty, tm = ensureTodayState(triggerId)
+    setViewMonth(triggerId, ty, tm)
+    updateCalendar(triggerId, "nav")
+    reloadDisplay(triggerId)
+end
+-- =========================
+
+
+
+-- =========================
+-- 상태창 (보조모델)
+-- =========================
+local function status_getStoryDate(triggerId)
+  local yy = tonumber(getChatVar(triggerId, "year"))
+  local mm = tonumber(getChatVar(triggerId, "month"))
+  local dd = tonumber(getChatVar(triggerId, "date"))
+
+  if not (yy and mm and dd) then
+    return nil
+  else
+    return string.format("%02d-%02d-%02d", yy, mm, dd)
+  end
+end
+
+
+local function status_makePrompt(triggerId, log)
+  local stat_mode = tonumber(getChatVar(triggerId, "stat_mode")) or 0
+  local upcomingevent = getChatVar(triggerId, "upcomingEvent")
+  local scenario = tonumber(getChatVar(triggerId, "scenario"))
+  local yindex = tonumber(getChatVar(triggerId, "year_index"))
+  local retired = tonumber(getChatVar(triggerId, "retired"))
+
+  local story_date_value = status_getStoryDate(triggerId)
+
+  local FINAL_PROMPT_TEMPLATE = [[
+# System Rule
+You are a data extraction bot. Your ONLY job is to analyze the provided chat log and output EXACTLY ONE status window tag line. Do NOT output any other text.
+
+# Context
+- It is an alternate world based on "Uma Musume Pretty Derby". 
+%s
+# Output Requirements (STRICT)
+- Output must be exactly one line
+- Output must contain: <status> ... </status>
+- You Must add【%s】just before </status>.
+
+--- RULES START ---
+# Status Window
+- Display the Status Window at the very end of every output.
+
+## Important Notes
+- The Status Window must be printed with the same language as the output.
+- All descriptions should be concise and to the point, using as few words as possible
+- **YOU MUST FOLLOW THE FORMAT BELOW STRICTLY, NEVER add any other element.**
+
+%s
+
+## Explanation
+### Basic Information
+- Date/Day/Time: Current Date/Day/Time.
+   - The day of the week must be output in English. (e.g., Mon, Tue, Wed, Thu, Fri, Sat, Sun)
+   - The date must be in the format YY-MM-DD.
+   - Example: 25-07-23(Wed)
+- Outfits: {{char}}'s current outfits. 
+- GI/GII/GIII: Record the number of GI/GII/GIII races {{char}} has won.
+%s
+
+### Condition
+- Condition: Show {{char}}'s current emotion. 
+- Use ONLY the five words; ↓최악, ↘저조, →보통, ↗양호, ↑최상
+- Condition impacts how well {{char}} trains and performs in races.
+
+%s
+
+%s
+
+%s
+
+### Fans
+- Show the number of fans. Fans increase if {{char}} win a prize in the race.
+- **Never use comma.**
+- Fan gain exmaples (upon victory):
+   - GI: 10000–35000
+   - GII: 5000–15000
+   - GIII: 1000–10000
+
+### Affection
+- For every relevant interaction where a {{char}} has a distinct internal reaction to {{user}}'s words or actions, you MUST display once the following ONLY: `Really like it`, `Slightly like it`, `Like it`, `Indifferent`, `Slightly dislike it`, `Dislike it`, `Really dislike it`
+--- RULES END ---
+
+--- CHAT LOG START ---
+%s
+--- CHAT LOG END ---
+
+Return ONLY the <status> line now.
+ASSISTANT:
+]]
+
+    local limitedLog = {}
+    local chatTokens = 0
+
+  for i = #log, math.max(#log - 5, 1), -1 do
+    local messageObject = log[i]
+    if messageObject and type(messageObject.data) == "string" then
+      local tokenCount = getTokens(triggerId, messageObject.data):await()
+      if chatTokens + tokenCount > CHAT_TOKENS_RESERVE - 200 then
+        break
+      end
+      chatTokens = chatTokens + tokenCount
+      table.insert(limitedLog, 1, messageObject)
+    end
+  end
+
+    local logString = ""
+    local logsToAdd = {}
+    if #limitedLog > 0 then
+        for _, message in ipairs(limitedLog) do
+            local role = message.role == "user" and "USER" or "CHARACTER"
+            logsToAdd[#logsToAdd+1] = role .. ": " .. message.data
+        end
+        logString = table.concat(logsToAdd, "\n\n")
+    end
+
+  local story_context
+  if story_date_value then
+    story_context = "- Current story date (reference): " .. story_date_value
+  else
+    story_context = "- Current story date: (not provided). Infer an appropriate story date from context."
+  end
+
+  local pt_string3
+  if stat_mode == 0 then pt_string3 = PROMPT_STRING3_1
+  else pt_string3 = PROMPT_STRING3_2    
+  end
+
+  local pt_string4
+  if retired ~= 1 then pt_string4 = PROMPT_STRING4
+  else pt_string4 = ""
+  end
+
+  local pt_string5
+  if stat_mode == 0 then pt_string5 = PROMPT_STRING5
+  else pt_string5 = ""
+  end
+
+  local pt_string6
+  if scenario == 1 and yindex == 1 then pt_string6 = PROMPT_STRING6_1
+  elseif stat_mode == 1 then pt_string6 = ""
+  else pt_string6 = PROMPT_STRING6_2
+  end
+
+  local pt_string7
+  if scenario == 1 then pt_string7 = PROMPT_STRING7_1
+  elseif retired == 1 then pt_string7 = PROMPT_STRING7_2
+  else pt_string7 = PROMPT_STRING7_3
+  end
+
+  local finalPromptText = string.format(FINAL_PROMPT_TEMPLATE, story_context, upcomingevent, pt_string3, pt_string4, pt_string5, pt_string6, pt_string7, logString)
+      print(finalPromptText)
+
+  return {
+    { content = finalPromptText, role = "user" }
+  }
+end
+
+local function status_appendPanel(triggerId)
+    local stat_model = tonumber(getChatVar(triggerId, "stat_model"))
+    if stat_model == nil then stat_model = 0 end -- 기본 모델
+
+    local chatHistory = getFullChat(triggerId)
+    if #chatHistory == 0 then return end
+    local latestMessage = chatHistory[#chatHistory]
+
+    local mainModelResponse = latestMessage.data
+    local cleanedRP = mainModelResponse:gsub("%s*<status>[%s%S]-</status>%s*$", "")
+    cleanedRP = cleanedRP:gsub("%s+$", "")
+
+    local tempChatHistory = getFullChat(triggerId)    
+    tempChatHistory[#tempChatHistory].data = cleanedRP
+    local prompt = status_makePrompt(triggerId, tempChatHistory)
+
+    local response
+    if stat_model == 0 then
+      return
+    elseif stat_model == 1 then
+      response = axLLM(triggerId, prompt)
+    end
+
+    if response and response.success then
+      local out = tostring(response.result or "")
+      out = out:gsub("```", ""):gsub("^%s+", ""):gsub("%s+$", "")
+      local extracted = out:match("<status>[%s%S]-</status>")
+      if extracted then out = extracted end
+      if not out:match("<status>[%s%S]-</status>") then
+        return
+      end
+
+      local finalMessage = cleanedRP .. "\n\n" .. out
+      setChat(triggerId, #chatHistory - 1, finalMessage) -- setChat index는 0-based
+   end
+end
+-- =========================
+
+
+
+-- =========================
+-- 호출 파트 시작onInput
+-- =========================
+-- onInput
+-- =========================
+function onInput(triggerId)
+----- 호감도 -----
+  refreshaff(triggerId)
+-- 종료
+end
+-- =========================
+
+
+
+-- =========================
+-- onStart
+-- =========================
+function onStart(triggerId)
+----- 다음 이벤트 설정 -----
+  setupcomingEvent(triggerId)
+-- 종료
+end
+-- =========================
+
+
+-- =========================
+-- onOutput
+-- =========================
+onOutput = async(function(triggerId)
+----- 보조모델 상태창 -----
+  local success, result = pcall(status_appendPanel, triggerId)
+  if not success then
+    alertError(triggerId, "[StatusPanel] Backend Error: " .. tostring(result))
+  end
+
+----- 상태창 파싱 -----
+  st_parsing(triggerId)
+
+----- 달력 저장 -----
+  updateCalendar(triggerId, "refresh")
+-- 종료
+end)
+-- =========================
